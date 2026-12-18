@@ -64,11 +64,12 @@ The local Compose frontend is available at `http://localhost:8080`.
 
 ## Kubernetes deployment
 
-Start and inspect Minikube:
+Start the isolated `bookstore` profile and inspect it:
 
 ```powershell
-minikube start --driver=docker --memory=4600 --cpus=2
-minikube addons enable ingress
+minikube start -p bookstore --driver=docker --memory=4300 --cpus=2 --preload=false
+kubectl config use-context bookstore
+minikube status -p bookstore
 kubectl config current-context
 kubectl get nodes
 ```
@@ -76,29 +77,37 @@ kubectl get nodes
 Load or push Docker images:
 
 ```powershell
-minikube image load dockervansh9264/bookstore-backend:latest
-minikube image load dockervansh9264/bookstore-frontend:latest
+minikube -p bookstore image load dockervansh9264/bookstore-backend:latest
+minikube -p bookstore image load dockervansh9264/bookstore-frontend:latest
 ```
 
 Apply resources:
 
 ```powershell
 kubectl apply -f k8s/
-kubectl apply -f monitoring/prometheus.yaml
-kubectl apply -f monitoring/grafana.yaml
+kubectl apply -f monitoring/
 kubectl rollout status deployment/backend -n bookstore
 kubectl rollout status deployment/frontend -n bookstore
 kubectl get pods,svc,pvc -n bookstore
+```
+
+The Prometheus cAdvisor scrape targets the `bookstore` Minikube node. On Docker Desktop for Windows, NodePorts may not be routable from the host; use Kubernetes port-forwards as needed:
+
+```powershell
+kubectl port-forward -n bookstore svc/frontend 18080:80
+kubectl port-forward -n bookstore svc/prometheus 19090:9090
+kubectl port-forward -n bookstore svc/grafana 13000:3000
 ```
 
 `k8s/02-secret.yaml` contains local assignment credentials in Kubernetes `stringData` form. Replace them with deployment-specific values and use a secret manager before any real environment. Do not commit real production credentials.
 
 ## Access
 
-- Frontend NodePort: `http://localhost:30080` (open through `minikube ip`: `http://<MINIKUBE-IP>:30080`)
+- Frontend NodePort: `http://localhost:30081` (open through `minikube ip`: `http://<MINIKUBE-IP>:30081`)
 - Alternative: `minikube service frontend -n bookstore --url`
 - Prometheus: `http://<MINIKUBE-IP>:30090`
 - Grafana: `http://<MINIKUBE-IP>:30300`
+- Docker Desktop for Windows fallback: `http://127.0.0.1:18080` (frontend), `http://127.0.0.1:19090` (Prometheus), and `http://127.0.0.1:13000` (Grafana) after starting the port-forwards above
 - Grafana local login: `admin / admin` for the initial assignment environment only
 
 API endpoints:
@@ -112,7 +121,7 @@ API endpoints:
 Example verification:
 
 ```powershell
-$frontend = "http://localhost:30080"
+$frontend = "http://127.0.0.1:18080"
 Invoke-RestMethod "$frontend/health"
 Invoke-RestMethod "$frontend/api/books"
 Invoke-RestMethod -Method Post -Uri "$frontend/api/orders" -ContentType "application/json" -Body '{"bookIds":[1]}'
@@ -121,7 +130,7 @@ Invoke-RestMethod "$frontend/metrics"
 
 ## Prometheus
 
-Prometheus scrapes `backend.bookstore.svc.cluster.local:3000/metrics` every 15 seconds. Open `/targets` and confirm `bookstore-backend` is `UP`.
+Prometheus scrapes `backend.bookstore.svc.cluster.local:3000/metrics` every 15 seconds. A read-only ClusterRole allows Prometheus to scrape node cAdvisor metrics through the Kubernetes API proxy using its service-account token and cluster CA. Open `/targets` and confirm both `bookstore-backend` and `kubernetes-cadvisor` are `UP`.
 
 Working PromQL:
 
@@ -141,7 +150,7 @@ Counts requests grouped by status-code label.
 sum(rate(container_cpu_usage_seconds_total{namespace="bookstore", container!="", container!="POD"}[5m]))
 ```
 
-Returns CPU core usage for containers in the bookstore namespace when the Kubernetes cAdvisor metrics are available. If cAdvisor metrics are unavailable, this query can report no data; backend request metrics remain usable.
+Returns CPU core usage for containers in the bookstore namespace using the scraped kubelet cAdvisor endpoint.
 
 ## Grafana
 
@@ -185,17 +194,17 @@ kubectl get pvc -n bookstore
 - PVC pending: verify Minikube's default StorageClass with `kubectl get storageclass`.
 - Frontend cannot call API: verify Nginx proxy and backend DNS resolution.
 - Grafana datasource missing: verify `grafana-datasource` ConfigMap and Grafana pod logs.
-- Minikube ingress unavailable: use the NodePort service on port 30080.
+- Minikube ingress unavailable: use the frontend NodePort service on port 30081 or the port-forward above.
 
 ## Cleanup
 
 ```powershell
 kubectl delete namespace bookstore
-minikube stop
+minikube stop -p bookstore
 docker compose down
 ```
 
-Do not use destructive Docker prune or Kubernetes cluster-reset commands.
+Deleting the namespace also deletes its PostgreSQL PVC and may delete its data. Do not do so if the database contents must be preserved. Do not use destructive Docker prune or Kubernetes cluster-reset commands.
 
 ## Evidence
 

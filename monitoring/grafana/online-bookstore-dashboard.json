@@ -29,8 +29,8 @@
       "type": "timeseries",
       "gridPos": {"h": 8, "w": 12, "x": 0, "y": 8},
       "datasource": {"type": "prometheus", "uid": "prometheus"},
-      "targets": [{"expr": "sum(rate(container_cpu_usage_seconds_total{namespace=\"bookstore\", container!=\"\", container!=\"POD\"}[5m]))", "legendFormat": "CPU cores", "refId": "A"}],
-      "fieldConfig": {"defaults": {"unit": "percentunit"}, "overrides": []}
+      "targets": [{"expr": "sum(rate(container_cpu_usage_seconds_total{namespace=\"bookstore\", pod=~\"backend-.*\", container!=\"\", container!=\"POD\"}[5m]))", "legendFormat": "CPU cores", "refId": "A"}],
+      "fieldConfig": {"defaults": {"unit": "cores"}, "overrides": []}
     },
     {
       "id": 4,

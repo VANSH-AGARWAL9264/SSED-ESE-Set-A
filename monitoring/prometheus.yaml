@@ -15,6 +15,14 @@ data:
         metrics_path: /metrics
         static_configs:
           - targets: ["backend.bookstore.svc.cluster.local:3000"]
+      - job_name: kubernetes-cadvisor
+        scheme: https
+        metrics_path: /api/v1/nodes/bookstore/proxy/metrics/cadvisor
+        static_configs:
+          - targets: ["kubernetes.default.svc:443"]
+        bearer_token_file: /var/run/secrets/kubernetes.io/serviceaccount/token
+        tls_config:
+          ca_file: /var/run/secrets/kubernetes.io/serviceaccount/ca.crt
   alerts.yml: |
     groups:
       - name: bookstore-alerts
@@ -34,6 +42,34 @@ data:
               summary: "Bookstore backend 5xx error rate is above 5%"
               description: "More than 5% of HTTP requests have returned 5xx responses for at least 2 minutes."
 ---
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: prometheus
+  namespace: bookstore
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRole
+metadata:
+  name: bookstore-prometheus-node-proxy
+rules:
+  - apiGroups: [""]
+    resources: ["nodes/proxy"]
+    verbs: ["get"]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRoleBinding
+metadata:
+  name: bookstore-prometheus-node-proxy
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: ClusterRole
+  name: bookstore-prometheus-node-proxy
+subjects:
+  - kind: ServiceAccount
+    name: prometheus
+    namespace: bookstore
+---
 apiVersion: apps/v1
 kind: Deployment
 metadata:
@@ -49,6 +85,7 @@ spec:
       labels:
         app: prometheus
     spec:
+      serviceAccountName: prometheus
       containers:
         - name: prometheus
           image: prom/prometheus:v3.2.1
